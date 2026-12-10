@@ -1,7 +1,9 @@
 package com.plumbingstore.app.ui.backup
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
@@ -112,12 +114,19 @@ fun BackupScreen(
         }
     }
 
+    val drivePrefs = remember(context) {
+        context.getSharedPreferences("drive_restore_prefs", Context.MODE_PRIVATE)
+    }
+
     val driveBackupRestorer = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val uri = result.data?.data
             if (uri != null) {
+                if (uri.authority?.contains("docs.storage") == true) {
+                    drivePrefs.edit().putString("last_drive_uri", uri.toString()).apply()
+                }
                 pendingRestoreFromDrive = true
                 pendingRestoreUri = uri
             }
@@ -211,7 +220,7 @@ fun BackupScreen(
                         // 3. استرجاع نسخة من جوجل درايف (.zip)
                         OutlinedButton(
                             onClick = {
-                                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                val driveDirectIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
                                     addCategory(Intent.CATEGORY_OPENABLE)
                                     type = "*/*"
                                     putExtra(
@@ -222,14 +231,35 @@ fun BackupScreen(
                                             "application/octet-stream"
                                         )
                                     )
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                        putExtra(
-                                            DocumentsContract.EXTRA_INITIAL_URI,
-                                            Uri.parse("content://com.google.android.apps.docs.storage")
-                                        )
-                                    }
+                                    setPackage("com.google.android.apps.docs")
                                 }
-                                driveBackupRestorer.launch(intent)
+                                val canOpenDriveDirectly = context.packageManager.queryIntentActivities(
+                                    driveDirectIntent,
+                                    PackageManager.MATCH_DEFAULT_ONLY
+                                ).isNotEmpty()
+
+                                if (canOpenDriveDirectly) {
+                                    driveBackupRestorer.launch(driveDirectIntent)
+                                } else {
+                                    val savedDriveUri = drivePrefs.getString("last_drive_uri", null)
+                                        ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                                    val fallbackIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                        addCategory(Intent.CATEGORY_OPENABLE)
+                                        type = "*/*"
+                                        putExtra(
+                                            Intent.EXTRA_MIME_TYPES,
+                                            arrayOf(
+                                                "application/zip",
+                                                "application/x-zip-compressed",
+                                                "application/octet-stream"
+                                            )
+                                        )
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && savedDriveUri != null) {
+                                            putExtra(DocumentsContract.EXTRA_INITIAL_URI, savedDriveUri)
+                                        }
+                                    }
+                                    driveBackupRestorer.launch(fallbackIntent)
+                                }
                             },
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             border = BorderStroke(1.5.dp, DeepTeal),
