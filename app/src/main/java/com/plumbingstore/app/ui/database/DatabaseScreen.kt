@@ -505,12 +505,12 @@ fun DatabaseScreen(
             },
             onDeleteProduct = { prod -> viewModel.deleteProduct(prod) },
             onShareWhatsAppText = {
-                val text = WhatsAppShareHelper.formatCompanyProductsForWhatsApp(freshCompany, compProducts)
+                val text = WhatsAppShareHelper.formatCompanyPriceListForWhatsApp(freshCompany, compProducts)
                 WhatsAppShareHelper.shareTextToWhatsApp(context, text)
             },
             onShareWhatsAppCsv = {
                 scope.launch {
-                    val csvResult = WhatsAppShareHelper.createCompanyCsvFile(context, freshCompany, compProducts)
+                    val csvResult = WhatsAppShareHelper.exportCompanyPriceListCsv(context, freshCompany, compProducts)
                     csvResult.onSuccess { file ->
                         WhatsAppShareHelper.shareFileToWhatsApp(
                             context = context,
@@ -526,19 +526,19 @@ fun DatabaseScreen(
         )
     }
 
-    if (uiState.parsedSpreadsheet != null) {
+    uiState.parsedSpreadsheet?.let { parsed ->
         ColumnMappingDialog(
-            parsed = uiState.parsedSpreadsheet!!,
+            spreadsheet = parsed,
             mapping = uiState.columnMapping,
             importMode = uiState.importMode,
             targetCompany = uiState.importTargetCompany,
             discount1 = uiState.importDiscount1,
             discount2 = uiState.importDiscount2,
-            existingCompanies = uiState.companies,
+            savedCompanies = uiState.companies,
+            onTargetCompanyChange = { viewModel.updateImportTargetCompany(it, uiState.companies) },
+            onDiscountsChange = viewModel::updateImportDiscounts,
             onMappingChange = viewModel::updateColumnMapping,
             onModeChange = viewModel::updateImportMode,
-            onCompanyChange = { viewModel.updateImportTargetCompany(it, uiState.companies) },
-            onDiscountsChange = viewModel::updateImportDiscounts,
             onDismiss = viewModel::dismissImportDialog,
             onConfirm = viewModel::confirmSpreadsheetImport
         )
@@ -549,11 +549,11 @@ fun DatabaseScreen(
             companyName = uiState.quickListCompany,
             discount1 = uiState.quickListDiscount1,
             discount2 = uiState.quickListDiscount2,
+            savedCompanies = uiState.companies,
             drafts = uiState.quickListDrafts,
-            existingCompanies = uiState.companies,
             onCompanyChange = { viewModel.updateQuickListCompany(it, uiState.companies) },
             onDiscountsChange = viewModel::updateQuickListDiscounts,
-            onParseRawText = viewModel::parseAndAddQuickListText,
+            onParseAndAdd = viewModel::parseAndAddQuickListText,
             onAddEmptyRow = viewModel::addEmptyQuickListRow,
             onUpdateRow = viewModel::updateQuickListRow,
             onRemoveRow = viewModel::removeQuickListRow,
