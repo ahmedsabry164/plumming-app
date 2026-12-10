@@ -1,11 +1,14 @@
 package com.plumbingstore.app.ui.backup
 
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Restore
@@ -49,7 +53,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +63,6 @@ import com.plumbingstore.app.ui.theme.CardBorder
 import com.plumbingstore.app.ui.theme.DeepTeal
 import com.plumbingstore.app.ui.theme.DeepTealDark
 import com.plumbingstore.app.ui.theme.DeepTealLight
-import com.plumbingstore.app.ui.theme.ErrorRed
 import com.plumbingstore.app.ui.theme.PureWhite
 import com.plumbingstore.app.ui.theme.SoftBackground
 import com.plumbingstore.app.ui.theme.TextPrimary
@@ -84,6 +86,7 @@ fun BackupScreen(
     )
     val uiState by viewModel.uiState.collectAsState()
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingRestoreFromDrive by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.initialize(context)
@@ -104,7 +107,20 @@ fun BackupScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            pendingRestoreFromDrive = false
             pendingRestoreUri = uri
+        }
+    }
+
+    val driveBackupRestorer = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.data
+            if (uri != null) {
+                pendingRestoreFromDrive = true
+                pendingRestoreUri = uri
+            }
         }
     }
 
@@ -192,7 +208,39 @@ fun BackupScreen(
                             Text("حفظ النسخة على جوجل درايف", fontWeight = FontWeight.Bold)
                         }
 
-                        // 3. تحميل نسخة على الجهاز (.zip)
+                        // 3. استرجاع نسخة من جوجل درايف (.zip)
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "*/*"
+                                    putExtra(
+                                        Intent.EXTRA_MIME_TYPES,
+                                        arrayOf(
+                                            "application/zip",
+                                            "application/x-zip-compressed",
+                                            "application/octet-stream"
+                                        )
+                                    )
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        putExtra(
+                                            DocumentsContract.EXTRA_INITIAL_URI,
+                                            Uri.parse("content://com.google.android.apps.docs.storage")
+                                        )
+                                    }
+                                }
+                                driveBackupRestorer.launch(intent)
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            border = BorderStroke(1.5.dp, DeepTeal),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.CloudDownload, contentDescription = null, tint = DeepTeal, modifier = Modifier.size(19.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("استرجاع نسخة من جوجل درايف", color = DeepTeal, fontWeight = FontWeight.Bold)
+                        }
+
+                        // 4. تحميل نسخة على الجهاز (.zip)
                         Button(
                             onClick = {
                                 val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
@@ -207,7 +255,7 @@ fun BackupScreen(
                             Text("تحميل نسخة على الجهاز (.zip)", fontWeight = FontWeight.Bold)
                         }
 
-                        // 4. استرجاع النسخة (.zip)
+                        // 5. استرجاع النسخة من الجهاز (.zip)
                         OutlinedButton(
                             onClick = {
                                 backupRestorer.launch(
@@ -225,7 +273,7 @@ fun BackupScreen(
                         ) {
                             Icon(Icons.Default.Restore, contentDescription = null, tint = WarningOrange, modifier = Modifier.size(19.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("استرجاع النسخة (.zip)", color = WarningOrange, fontWeight = FontWeight.Bold)
+                            Text("استرجاع النسخة من الجهاز (.zip)", color = WarningOrange, fontWeight = FontWeight.Bold)
                         }
 
                         uiState.lastBackupMeta?.let { meta ->
@@ -255,18 +303,24 @@ fun BackupScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.35f))
-                    .clickable(enabled = false) {},
+                    .background(Color.Black.copy(alpha = 0.35f)),
                 contentAlignment = Alignment.Center
             ) {
-                Surface(shape = RoundedCornerShape(14.dp), color = PureWhite, tonalElevation = 6.dp) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = PureWhite),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        CircularProgressIndicator(color = DeepTeal)
-                        Text(uiState.busyMessage ?: "جاري التنفيذ...", color = TextPrimary)
+                        CircularProgressIndicator(color = DeepTeal, modifier = Modifier.size(26.dp))
+                        Text(
+                            text = uiState.busyMessage ?: "جاري التنفيذ...",
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
             }
@@ -277,20 +331,26 @@ fun BackupScreen(
         AlertDialog(
             onDismissRequest = { pendingRestoreUri = null },
             containerColor = PureWhite,
-            title = { Text("تأكيد استرجاع النسخة الاحتياطية", color = ErrorRed, fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    text = if (pendingRestoreFromDrive) "استرجاع نسخة من جوجل درايف" else "تأكيد استرجاع النسخة الاحتياطية",
+                    fontWeight = FontWeight.Bold,
+                    color = WarningOrange
+                )
+            },
             text = {
                 Text(
-                    "سيتم استبدال جميع البيانات الحالية ببيانات ملف الـ .zip المختار. هل تريد المتابعة؟",
+                    text = "سيتم استبدال قاعدة البيانات والصور والكتالوجات الحالية بمحتوى ملف النسخة الاحتياطية المختار (.zip). هل تريد المتابعة؟",
                     color = TextPrimary
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        pendingRestoreUri = null
                         viewModel.restoreBackupZip(context, uri)
+                        pendingRestoreUri = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                    colors = ButtonDefaults.buttonColors(containerColor = WarningOrange)
                 ) {
                     Text("نعم، استرجاع الآن")
                 }
@@ -306,14 +366,18 @@ fun BackupScreen(
 
 @Composable
 private fun BackupStatPill(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(SoftBackground)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Surface(
+        modifier = modifier,
+        color = SoftBackground,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, CardBorder)
     ) {
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = DeepTeal)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+        Column(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = DeepTeal)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+        }
     }
 }
