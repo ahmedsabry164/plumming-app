@@ -1,16 +1,11 @@
 package com.plumbingstore.app.ui.backup
 
-import android.app.Activity
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +19,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -55,11 +53,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.plumbingstore.app.data.local.CompanyEntity
 import com.plumbingstore.app.data.repository.StoreRepository
 import com.plumbingstore.app.ui.theme.CardBorder
 import com.plumbingstore.app.ui.theme.DeepTeal
@@ -70,6 +71,8 @@ import com.plumbingstore.app.ui.theme.SoftBackground
 import com.plumbingstore.app.ui.theme.TextPrimary
 import com.plumbingstore.app.ui.theme.TextSecondary
 import com.plumbingstore.app.ui.theme.WarningOrange
+import com.plumbingstore.app.util.ArabicVoicePlumbingNormalizer
+import com.plumbingstore.app.util.CompanyFileTransferHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,8 +90,11 @@ fun BackupScreen(
         factory = BackupViewModel.Factory(repository)
     )
     val uiState by viewModel.uiState.collectAsState()
+
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingRestoreFromDrive by remember { mutableStateOf(false) }
+    var showOverwriteFullDialog by remember { mutableStateOf(false) }
+    var showCompanyPickerDialog by remember { mutableStateOf(false) }
+    var pendingOverwriteCompany by remember { mutableStateOf<CompanyEntity?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.initialize(context)
@@ -105,31 +111,11 @@ fun BackupScreen(
         }
     }
 
-    val backupRestorer = rememberLauncherForActivityResult(
+    val anyFileRestorer = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            pendingRestoreFromDrive = false
             pendingRestoreUri = uri
-        }
-    }
-
-    val drivePrefs = remember(context) {
-        context.getSharedPreferences("drive_restore_prefs", Context.MODE_PRIVATE)
-    }
-
-    val driveBackupRestorer = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val uri = result.data?.data
-            if (uri != null) {
-                if (uri.authority?.contains("docs.storage") == true) {
-                    drivePrefs.edit().putString("last_drive_uri", uri.toString()).apply()
-                }
-                pendingRestoreFromDrive = true
-                pendingRestoreUri = uri
-            }
         }
     }
 
@@ -169,16 +155,16 @@ fun BackupScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(11.dp)
                     ) {
                         Text(
-                            text = "نسخة احتياطية كاملة (.zip)",
+                            text = "نسخة احتياطية كاملة (.zip) وملفات الشركات",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
                         )
                         Text(
-                            text = "تشمل قاعدة البيانات كاملة مع الأصناف والشركات والفواتير والكتالوجات والصور.",
+                            text = "تشمل قاعدة البيانات كاملة مع الأصناف والشركات والفواتير والكتالوجات، أو ملف مستقل لكل شركة.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -193,10 +179,52 @@ fun BackupScreen(
                             BackupStatPill("الفواتير", uiState.invoiceCount.toString(), Modifier.weight(1f))
                         }
 
-                        // 1. إرسال قاعدة بيانات كاملة عبر الواتساب (.zip)
+                        // 1. فتح مجلد Database Plumbing App على جوجل درايف مباشرة
+                        Button(
+                            onClick = { CompanyFileTransferHelper.openDriveDatabaseFolder(context) },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = DeepTeal),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(19.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("فتح مجلد جوجل درايف (Database)", fontWeight = FontWeight.Bold)
+                        }
+
+                        // 2. رفع قاعدة البيانات كاملة إلى جوجل درايف (مع سؤال Overwrite لو موجودة بنفس الاسم)
+                        OutlinedButton(
+                            onClick = {
+                                if (CompanyFileTransferHelper.wasFileUploadedBefore(context, "PlumbingStore_Backup.zip")) {
+                                    showOverwriteFullDialog = true
+                                } else {
+                                    viewModel.uploadFullBackupToDrive(context, useTimestampName = false)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            border = BorderStroke(1.5.dp, DeepTeal),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, tint = DeepTeal, modifier = Modifier.size(19.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("حفظ النسخة الكاملة على جوجل درايف", color = DeepTeal, fontWeight = FontWeight.Bold)
+                        }
+
+                        // 3. رفع ملف شركة معينة على جوجل درايف (.plumbing)
+                        OutlinedButton(
+                            onClick = { showCompanyPickerDialog = true },
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            border = BorderStroke(1.5.dp, DeepTealDark),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Business, contentDescription = null, tint = DeepTealDark, modifier = Modifier.size(19.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("رفع ملف شركة محددة على جوجل درايف", color = DeepTealDark, fontWeight = FontWeight.Bold)
+                        }
+
+                        // 4. إرسال قاعدة بيانات كاملة عبر الواتساب (.zip)
                         Button(
                             onClick = { viewModel.shareBackupToWhatsApp(context) },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -205,78 +233,13 @@ fun BackupScreen(
                             Text("إرسال قاعدة بيانات كاملة عبر الواتساب", fontWeight = FontWeight.Bold)
                         }
 
-                        // 2. حفظ النسخة على جوجل درايف (.zip)
-                        Button(
-                            onClick = { viewModel.backupToGoogleDrive(context) },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = DeepTeal),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(19.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("حفظ النسخة على جوجل درايف", fontWeight = FontWeight.Bold)
-                        }
-
-                        // 3. استرجاع نسخة من جوجل درايف (.zip)
-                        OutlinedButton(
-                            onClick = {
-                                val driveDirectIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
-                                    addCategory(Intent.CATEGORY_OPENABLE)
-                                    type = "*/*"
-                                    putExtra(
-                                        Intent.EXTRA_MIME_TYPES,
-                                        arrayOf(
-                                            "application/zip",
-                                            "application/x-zip-compressed",
-                                            "application/octet-stream"
-                                        )
-                                    )
-                                    setPackage("com.google.android.apps.docs")
-                                }
-                                val canOpenDriveDirectly = context.packageManager.queryIntentActivities(
-                                    driveDirectIntent,
-                                    PackageManager.MATCH_DEFAULT_ONLY
-                                ).isNotEmpty()
-
-                                if (canOpenDriveDirectly) {
-                                    driveBackupRestorer.launch(driveDirectIntent)
-                                } else {
-                                    val savedDriveUri = drivePrefs.getString("last_drive_uri", null)
-                                        ?.let { runCatching { Uri.parse(it) }.getOrNull() }
-                                    val fallbackIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                                        addCategory(Intent.CATEGORY_OPENABLE)
-                                        type = "*/*"
-                                        putExtra(
-                                            Intent.EXTRA_MIME_TYPES,
-                                            arrayOf(
-                                                "application/zip",
-                                                "application/x-zip-compressed",
-                                                "application/octet-stream"
-                                            )
-                                        )
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && savedDriveUri != null) {
-                                            putExtra(DocumentsContract.EXTRA_INITIAL_URI, savedDriveUri)
-                                        }
-                                    }
-                                    driveBackupRestorer.launch(fallbackIntent)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            border = BorderStroke(1.5.dp, DeepTeal),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.CloudDownload, contentDescription = null, tint = DeepTeal, modifier = Modifier.size(19.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("استرجاع نسخة من جوجل درايف", color = DeepTeal, fontWeight = FontWeight.Bold)
-                        }
-
-                        // 4. تحميل نسخة على الجهاز (.zip)
+                        // 5. تحميل نسخة على الجهاز (.zip)
                         Button(
                             onClick = {
                                 val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                                 localBackupCreator.launch("PlumbingStore_Backup_$stamp.zip")
                             },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = DeepTealDark),
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -285,25 +248,16 @@ fun BackupScreen(
                             Text("تحميل نسخة على الجهاز (.zip)", fontWeight = FontWeight.Bold)
                         }
 
-                        // 5. استرجاع النسخة من الجهاز (.zip)
+                        // 6. استرجاع نسخة (.zip) أو استيراد ملف شركة (.plumbing)
                         OutlinedButton(
-                            onClick = {
-                                backupRestorer.launch(
-                                    arrayOf(
-                                        "application/zip",
-                                        "application/x-zip-compressed",
-                                        "application/octet-stream",
-                                        "*/*"
-                                    )
-                                )
-                            },
+                            onClick = { anyFileRestorer.launch(arrayOf("*/*")) },
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             border = BorderStroke(1.5.dp, WarningOrange),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.Restore, contentDescription = null, tint = WarningOrange, modifier = Modifier.size(19.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("استرجاع النسخة من الجهاز (.zip)", color = WarningOrange, fontWeight = FontWeight.Bold)
+                            Text("استرجاع نسخة (.zip) أو ملف شركة", color = WarningOrange, fontWeight = FontWeight.Bold)
                         }
 
                         uiState.lastBackupMeta?.let { meta ->
@@ -357,32 +311,168 @@ fun BackupScreen(
         }
     }
 
-    pendingRestoreUri?.let { uri ->
+    // سؤال Overwrite للنسخة الكاملة
+    if (showOverwriteFullDialog) {
         AlertDialog(
-            onDismissRequest = { pendingRestoreUri = null },
+            onDismissRequest = { showOverwriteFullDialog = false },
             containerColor = PureWhite,
-            title = {
-                Text(
-                    text = if (pendingRestoreFromDrive) "استرجاع نسخة من جوجل درايف" else "تأكيد استرجاع النسخة الاحتياطية",
-                    fontWeight = FontWeight.Bold,
-                    color = WarningOrange
-                )
-            },
+            title = { Text("الملف موجود بنفس الاسم", fontWeight = FontWeight.Bold, color = WarningOrange) },
             text = {
                 Text(
-                    text = "سيتم استبدال قاعدة البيانات والصور والكتالوجات الحالية بمحتوى ملف النسخة الاحتياطية المختار (.zip). هل تريد المتابعة؟",
+                    "سبق رفع ملف باسم (PlumbingStore_Backup.zip) على جوجل درايف. هل تريد عمل Overwrite (استبدال بنفس الاسم) أم حفظه باسم جديد بالتاريخ؟",
                     color = TextPrimary
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.restoreBackupZip(context, uri)
+                        showOverwriteFullDialog = false
+                        viewModel.uploadFullBackupToDrive(context, useTimestampName = false)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DeepTeal)
+                ) {
+                    Text("استبدال (Overwrite)")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showOverwriteFullDialog = false
+                        viewModel.uploadFullBackupToDrive(context, useTimestampName = true)
+                    }
+                ) {
+                    Text("حفظ باسم جديد", color = DeepTealDark, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    // اختيار شركة لرفع ملفها الخاص
+    if (showCompanyPickerDialog) {
+        AlertDialog(
+            onDismissRequest = { showCompanyPickerDialog = false },
+            containerColor = PureWhite,
+            title = { Text("اختر الشركة لرفع ملفها", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (uiState.companies.isEmpty()) {
+                        Text("لا توجد شركات مسجلة بعد.", color = TextSecondary, fontSize = 12.sp)
+                    } else {
+                        uiState.companies.forEach { comp ->
+                            val fileName = CompanyFileTransferHelper.buildCompanyFileName(comp.name)
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        showCompanyPickerDialog = false
+                                        if (CompanyFileTransferHelper.wasFileUploadedBefore(context, fileName)) {
+                                            pendingOverwriteCompany = comp
+                                        } else {
+                                            val prods = uiState.products.filter {
+                                                ArabicVoicePlumbingNormalizer.normalizeText(it.companyName) ==
+                                                    ArabicVoicePlumbingNormalizer.normalizeText(comp.name)
+                                            }
+                                            viewModel.uploadCompanyFileToDrive(context, comp, prods, useTimestampName = false)
+                                        }
+                                    },
+                                color = SoftBackground,
+                                border = BorderStroke(1.dp, CardBorder),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(comp.name, fontWeight = FontWeight.Bold, color = TextPrimary)
+                                    Text(fileName, fontSize = 11.sp, color = DeepTeal)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCompanyPickerDialog = false }) {
+                    Text("إغلاق", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    // سؤال Overwrite لملف الشركة
+    pendingOverwriteCompany?.let { comp ->
+        val fileName = CompanyFileTransferHelper.buildCompanyFileName(comp.name)
+        val prods = uiState.products.filter {
+            ArabicVoicePlumbingNormalizer.normalizeText(it.companyName) ==
+                ArabicVoicePlumbingNormalizer.normalizeText(comp.name)
+        }
+        AlertDialog(
+            onDismissRequest = { pendingOverwriteCompany = null },
+            containerColor = PureWhite,
+            title = { Text("ملف الشركة موجود مسبقاً", fontWeight = FontWeight.Bold, color = WarningOrange) },
+            text = {
+                Text(
+                    "سبق رفع ملف ($fileName) على جوجل درايف. هل تريد عمل Overwrite (استبدال بنفس الاسم) أم حفظه باسم جديد بالتاريخ؟",
+                    color = TextPrimary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingOverwriteCompany = null
+                        viewModel.uploadCompanyFileToDrive(context, comp, prods, useTimestampName = false)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DeepTeal)
+                ) {
+                    Text("استبدال (Overwrite)")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingOverwriteCompany = null
+                        viewModel.uploadCompanyFileToDrive(context, comp, prods, useTimestampName = true)
+                    }
+                ) {
+                    Text("حفظ باسم جديد", color = DeepTealDark, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    pendingRestoreUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            containerColor = PureWhite,
+            title = {
+                Text(
+                    text = "تأكيد استرجاع / استيراد الملف",
+                    fontWeight = FontWeight.Bold,
+                    color = WarningOrange
+                )
+            },
+            text = {
+                Text(
+                    text = "إذا كان الملف نسخة كاملة (.zip) سيتم استبدال قاعدة البيانات الحالية، وإذا كان ملف شركة (.plumbing) سيتم تحديث وإضافة أصناف تلك الشركة. هل تريد المتابعة؟",
+                    color = TextPrimary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.restoreAnyBackupOrCompanyFile(context, uri)
                         pendingRestoreUri = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = WarningOrange)
                 ) {
-                    Text("نعم، استرجاع الآن")
+                    Text("نعم، تنفيذ الآن")
                 }
             },
             dismissButton = {

@@ -7,8 +7,14 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.plumbingstore.app.data.local.AppDatabase
 import kotlinx.coroutines.Dispatchers
+import android.util.Base64
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -40,7 +46,9 @@ object BackupRestoreManager {
     private const val PREFS_NAME = "plumbing_store_backup_prefs"
     private const val KEY_LAST_BACKUP_TIME = "last_backup_time"
     private const val KEY_LAST_BACKUP_TARGET = "last_backup_target"
-    private const val KEY_LAST_BACKUP_SIZE = "last_backup_size"
+        private const val KEY_LAST_BACKUP_SIZE = "last_backup_size"
+    private const val KEY_DRIVE_SCRIPT_URL = "drive_script_url"
+    const val DRIVE_SYNC_SECRET = "PlumbingStore_2026_DriveSync"
 
     private const val ZIP_DB_PREFIX = "database/"
     private const val ZIP_FILES_PREFIX = "files/"
@@ -303,4 +311,5 @@ object BackupRestoreManager {
         }
         return entryName.startsWith(ZIP_DB_PREFIX) || entryName.startsWith(ZIP_FILES_PREFIX)
     }
+
 }

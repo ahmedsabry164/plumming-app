@@ -5,6 +5,7 @@ import com.plumbingstore.app.data.local.CatalogEntity
 import com.plumbingstore.app.data.local.CatalogFileEntity
 import com.plumbingstore.app.data.local.CatalogWithFiles
 import com.plumbingstore.app.data.local.CompanyEntity
+import com.plumbingstore.app.data.local.ContactEntity
 import com.plumbingstore.app.data.local.InvoiceEntity
 import com.plumbingstore.app.data.local.InvoiceItemEntity
 import com.plumbingstore.app.data.local.InvoiceWithItems
@@ -21,7 +22,8 @@ data class ImportProductRow(
     val companyName: String?,
     val size: String?,
     val listPrice: BigDecimal,
-    val wholesalePrice: BigDecimal?
+    val wholesalePrice: BigDecimal?,
+    val category: String? = null
 )
 
 data class ImportResultSummary(
@@ -147,7 +149,8 @@ class StoreRepository(private val dbProvider: () -> AppDatabase) {
                     normalizedSize = row.size?.let { ArabicVoicePlumbingNormalizer.normalizeText(it).ifBlank { null } },
                     listPrice = row.listPrice,
                     wholesalePrice = row.wholesalePrice,
-                    updatedAt = now
+                    updatedAt = now,
+                    category = row.category?.trim()?.ifBlank { null }
                 )
             }
             if (toInsert.isNotEmpty()) db.productDao().insertAll(toInsert)
@@ -194,7 +197,8 @@ class StoreRepository(private val dbProvider: () -> AppDatabase) {
                     normalizedSize = normSize ?: matched.normalizedSize,
                     listPrice = row.listPrice,
                     wholesalePrice = row.wholesalePrice ?: matched.wholesalePrice,
-                    updatedAt = now
+                    updatedAt = now,
+                    category = row.category?.trim()?.ifBlank { null } ?: matched.category
                 )
                 toUpdate.add(updated)
                 byKey[key] = updated
@@ -209,7 +213,8 @@ class StoreRepository(private val dbProvider: () -> AppDatabase) {
                     normalizedSize = normSize,
                     listPrice = row.listPrice,
                     wholesalePrice = row.wholesalePrice,
-                    updatedAt = now
+                    updatedAt = now,
+                    category = row.category?.trim()?.ifBlank { null }
                 )
                 toInsert.add(created)
                 byKey[key] = created
@@ -338,4 +343,14 @@ class StoreRepository(private val dbProvider: () -> AppDatabase) {
     suspend fun deleteCatalog(catalogWithFiles: CatalogWithFiles) {
         db.catalogDao().deleteCatalog(catalogWithFiles.catalog)
     }
+
+    // ==================== Contacts (العملاء والفنيين) ====================
+
+    fun observeAllContacts(): Flow<List<ContactEntity>> = db.contactDao().observeAll()
+
+    fun observeContactsByRole(role: String): Flow<List<ContactEntity>> = db.contactDao().observeByRole(role)
+
+    suspend fun saveContact(contact: ContactEntity): Long = db.contactDao().upsert(contact)
+
+    suspend fun deleteContact(contact: ContactEntity) = db.contactDao().delete(contact)
 }

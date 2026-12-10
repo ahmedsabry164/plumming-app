@@ -222,3 +222,23 @@ data class CatalogWithFiles(
     )
     val files: List<CatalogFileEntity>
 )
+
+object ContactRole {
+    const val CUSTOMER = "CUSTOMER"
+    const val TECHNICIAN = "TECHNICIAN"
+}
+
+@Entity(
+    tableName = "contacts",
+    indices = [Index(value = ["role"]), Index(value = ["name"])]
+)
+data class ContactEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val phone: String,
+    val email: String? = null,
+    val address: String? = null,
+    val notes: String? = null,
+    val role: String = ContactRole.CUSTOMER,
+    val createdAt: Long = System.currentTimeMillis()
+)

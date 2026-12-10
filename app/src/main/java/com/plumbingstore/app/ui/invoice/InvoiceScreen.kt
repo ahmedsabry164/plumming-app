@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -96,6 +97,7 @@ import com.plumbingstore.app.ui.theme.TextSecondary
 import com.plumbingstore.app.ui.theme.WarningOrange
 import com.plumbingstore.app.util.A4PrintHelper
 import com.plumbingstore.app.util.InvoicePdfGenerator
+import com.plumbingstore.app.util.InvoicePrintMode
 import com.plumbingstore.app.util.SpreadsheetImporter
 import com.plumbingstore.app.util.WhatsAppShareHelper
 import kotlinx.coroutines.Dispatchers
@@ -140,6 +142,12 @@ fun InvoiceScreen(
     val invCode = remember(uiState.editingInvoiceId) {
         if (uiState.editingInvoiceId > 0L) "#INV-${uiState.editingInvoiceId}" else "#INV-NEW"
     }
+    val activePrintMode = when (uiState.activeTab) {
+        InvoiceSubTab.INVOICE -> InvoicePrintMode.INVOICE_ONLY
+        InvoiceSubTab.WITHDRAWALS -> InvoicePrintMode.WITHDRAWALS_ONLY
+        InvoiceSubTab.RETURNS -> InvoicePrintMode.RETURNS_ONLY
+        InvoiceSubTab.SUMMARY -> InvoicePrintMode.FULL_SETTLEMENT
+    }
 
     Column(
         modifier = Modifier
@@ -165,6 +173,7 @@ fun InvoiceScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Row(
+                    modifier = Modifier.padding(end = 40.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -301,7 +310,7 @@ fun InvoiceScreen(
             }
         }
 
-        // 4) الشريط السفلي المضغوط: أيقونة تحميل PDF + أيقونة مشاركة + طباعة A4
+        // 4) الشريط السفلي المضغوط: 3 أيقونات صغيرة (تحميل PDF + مشاركة صورة واتساب + طباعة)
         Surface(
             color = PureWhite,
             shadowElevation = 4.dp,
@@ -310,23 +319,23 @@ fun InvoiceScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // أيقونة تحميل PDF فقط
+                // أيقونة تحميل PDF
                 Surface(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
                             scope.launch {
                                 val snapshot = uiState.toSnapshotInvoiceWithItems()
                                 val res = withContext(Dispatchers.IO) {
-                                    InvoicePdfGenerator.generateInvoicePdf(context, snapshot, includeSettlement = true)
+                                    InvoicePdfGenerator.generateInvoicePdf(context, snapshot, activePrintMode)
                                 }
                                 res.onSuccess { file ->
-                                    snackbarHostState.showSnackbar("تم حفظ الفاتورة PDF: ${file.name}")
+                                    snackbarHostState.showSnackbar("تم حفظ (${activePrintMode.documentTitle}) PDF: ${file.name}")
                                 }.onFailure { err ->
                                     snackbarHostState.showSnackbar(err.message ?: "تعذر إنشاء PDF.")
                                 }
@@ -345,10 +354,10 @@ fun InvoiceScreen(
                     }
                 }
 
-                // أيقونة مشاركة فقط
+                // أيقونة مشاركة (صورة على واتساب غير قابلة للتعديل)
                 Surface(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { showShareChoiceDialog = true },
                     color = DeepTealLight,
@@ -364,48 +373,42 @@ fun InvoiceScreen(
                     }
                 }
 
-                // زر طباعة A4 مباشرة على الطابعة العادية
-                Button(
-                    onClick = {
-                        scope.launch {
-                            val snapshot = uiState.toSnapshotInvoiceWithItems()
-                            val res = withContext(Dispatchers.IO) {
-                                InvoicePdfGenerator.generateInvoicePdf(context, snapshot, includeSettlement = true)
-                            }
-                            res.onSuccess { pdfFile ->
-                                val printRes = A4PrintHelper.printPdfFileA4(
-                                    context = context,
-                                    pdfFile = pdfFile,
-                                    jobName = "فاتورة_${snapshot.invoice.customerName ?: "عميل"}"
-                                )
-                                printRes.onFailure { err ->
-                                    snackbarHostState.showSnackbar(err.message ?: "تعذر بدء الطباعة.")
-                                }
-                            }.onFailure { err ->
-                                snackbarHostState.showSnackbar(err.message ?: "تعذر تجهيز الفاتورة للطباعة.")
-                            }
-                        }
-                    },
+                // أيقونة طباعة صغيرة فقط (تطبع حسب التاب المفتوح)
+                Surface(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = DeepTeal),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            scope.launch {
+                                val snapshot = uiState.toSnapshotInvoiceWithItems()
+                                val res = withContext(Dispatchers.IO) {
+                                    InvoicePdfGenerator.generateInvoicePdf(context, snapshot, activePrintMode)
+                                }
+                                res.onSuccess { pdfFile ->
+                                    val printRes = A4PrintHelper.printPdfFileA4(
+                                        context = context,
+                                        pdfFile = pdfFile,
+                                        jobName = "${activePrintMode.documentTitle}_${snapshot.invoice.customerName ?: "عميل"}"
+                                    )
+                                    printRes.onFailure { err ->
+                                        snackbarHostState.showSnackbar(err.message ?: "تعذر بدء الطباعة.")
+                                    }
+                                }.onFailure { err ->
+                                    snackbarHostState.showSnackbar(err.message ?: "تعذر تجهيز الطباعة.")
+                                }
+                            }
+                        },
+                    color = DeepTeal,
+                    shape = RoundedCornerShape(10.dp)
                 ) {
-                    Icon(
-                        Icons.Default.Print,
-                        contentDescription = null,
-                        tint = PureWhite,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "طباعة A4",
-                        color = PureWhite,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Default.Print,
+                            contentDescription = "طباعة",
+                            tint = PureWhite,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
@@ -583,20 +586,33 @@ fun InvoiceScreen(
         AlertDialog(
             onDismissRequest = { showShareChoiceDialog = false },
             containerColor = PureWhite,
-            title = { Text("مشاركة الفاتورة", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            title = { Text("مشاركة (${activePrintMode.documentTitle})", fontWeight = FontWeight.Bold, color = TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
                             showShareChoiceDialog = false
-                            val snapshot = uiState.toSnapshotInvoiceWithItems()
-                            val txt = WhatsAppShareHelper.formatInvoiceForWhatsApp(snapshot)
-                            WhatsAppShareHelper.shareTextToWhatsApp(context, txt)
+                            scope.launch {
+                                val snapshot = uiState.toSnapshotInvoiceWithItems()
+                                val res = withContext(Dispatchers.IO) {
+                                    InvoicePdfGenerator.generateInvoiceImage(context, snapshot, activePrintMode)
+                                }
+                                res.onSuccess { pngFile ->
+                                    WhatsAppShareHelper.shareFileToWhatsApp(
+                                        context = context,
+                                        file = pngFile,
+                                        mimeType = "image/png",
+                                        caption = activePrintMode.documentTitle
+                                    )
+                                }.onFailure { err ->
+                                    snackbarHostState.showSnackbar(err.message ?: "تعذر تجهيز صورة الفاتورة.")
+                                }
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = DeepTeal)
                     ) {
-                        Text("مشاركة نص عبر واتساب")
+                        Text("إرسال كصورة على واتساب")
                     }
                     OutlinedButton(
                         onClick = {
@@ -604,7 +620,7 @@ fun InvoiceScreen(
                             scope.launch {
                                 val snapshot = uiState.toSnapshotInvoiceWithItems()
                                 val res = withContext(Dispatchers.IO) {
-                                    InvoicePdfGenerator.generateInvoicePdf(context, snapshot, includeSettlement = true)
+                                    InvoicePdfGenerator.generateInvoicePdf(context, snapshot, activePrintMode)
                                 }
                                 res.onSuccess { pdfFile ->
                                     InvoicePdfGenerator.sharePdf(context, pdfFile)
@@ -616,7 +632,7 @@ fun InvoiceScreen(
                         modifier = Modifier.fillMaxWidth(),
                         border = BorderStroke(1.dp, DeepTeal)
                     ) {
-                        Text("مشاركة ملف PDF", color = DeepTeal, fontWeight = FontWeight.Bold)
+                        Text("مشاركة كملف PDF", color = DeepTeal, fontWeight = FontWeight.Bold)
                     }
                 }
             },
@@ -886,20 +902,43 @@ private fun InvoicePaperContent(
                             color = TextSecondary,
                             modifier = Modifier.weight(1f)
                         )
-                        OutlinedTextField(
-                            value = uiState.paidAmountText,
-                            onValueChange = onPaidAmountChange,
-                            placeholder = { Text("0", fontSize = 11.sp) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            textStyle = MaterialTheme.typography.bodySmall.copy(
-                                textAlign = TextAlign.End,
-                                fontWeight = FontWeight.Bold
-                            ),
+                        Surface(
                             modifier = Modifier
-                                .width(110.dp)
-                                .height(46.dp)
-                        )
+                                .width(115.dp)
+                                .height(36.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            color = PureWhite,
+                            border = BorderStroke(1.dp, DeepTeal.copy(alpha = 0.6f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (uiState.paidAmountText.isEmpty()) {
+                                    Text(
+                                        text = "0",
+                                        fontSize = 13.sp,
+                                        color = TextSecondary,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                BasicTextField(
+                                    value = uiState.paidAmountText,
+                                    onValueChange = onPaidAmountChange,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
 
                     Surface(

@@ -100,3 +100,18 @@ interface CatalogDao {
     @Delete
     suspend fun deleteCatalog(catalog: CatalogEntity)
 }
+
+@Dao
+interface ContactDao {
+    @Query("SELECT * FROM contacts ORDER BY name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<ContactEntity>>
+
+    @Query("SELECT * FROM contacts WHERE role = :role ORDER BY name COLLATE NOCASE ASC")
+    fun observeByRole(role: String): Flow<List<ContactEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(contact: ContactEntity): Long
+
+    @Delete
+    suspend fun delete(contact: ContactEntity)
+}

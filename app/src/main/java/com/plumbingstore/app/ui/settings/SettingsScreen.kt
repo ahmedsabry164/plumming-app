@@ -80,7 +80,8 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     onOpenDatabase: () -> Unit,
     onOpenBackup: () -> Unit,
-    onOpenUpdate: () -> Unit
+    onOpenUpdate: () -> Unit,
+    onBack: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
