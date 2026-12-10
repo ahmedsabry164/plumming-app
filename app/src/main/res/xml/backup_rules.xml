@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="database" path="." />
+    <include domain="sharedpref" path="." />
+    <include domain="file" path="product_images/" />
+    <include domain="file" path="catalog_images/" />
+    <include domain="file" path="catalog_pdfs/" />
+    <include domain="file" path="invoice_exports/" />
+</full-backup-content>
